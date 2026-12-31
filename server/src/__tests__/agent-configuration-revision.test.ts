@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { resolveAgentAppearance } from "@paperclipai/shared";
 import { agentConfigurationRevision, restoreAgentConfigurationRedactions } from "../lib/agent-configuration-revision.js";
+import { normalizeAgentPermissions } from "../lib/agent-permissions.js";
 import { redactAgentAdapterConfig } from "../redaction.js";
 import { resolveDefaultSecretsKeyFilePath } from "../home-paths.js";
 
@@ -26,6 +27,20 @@ describe("agent configuration revisions and redactions", () => {
     expect(agentConfigurationRevision(agent)).not.toBe(original);
     vi.stubEnv("PAPERCLIP_DECISION_SIGNING_SECRET", "a".repeat(32));
     expect(agentConfigurationRevision(agent)).toBe(original);
+  });
+
+  it.each([{}, { canCreateAgents: false }])("gives a stored CEO row %j the same revision as the CEO that was read", (permissions) => {
+    vi.stubEnv("PAPERCLIP_DECISION_SIGNING_SECRET", "a".repeat(32));
+    const stored = { ...agent, role: "ceo" as const, permissions };
+    const read = { ...stored, permissions: normalizeAgentPermissions(permissions, { role: "ceo" }) };
+    expect(agentConfigurationRevision(read)).toBe(agentConfigurationRevision(stored));
+  });
+
+  it("still changes the revision when the board denies a CEO hiring", () => {
+    vi.stubEnv("PAPERCLIP_DECISION_SIGNING_SECRET", "a".repeat(32));
+    const ceo = { ...agent, role: "ceo" as const };
+    const denied = { canCreateAgents: false, ceoHiringDeniedBy: { actorType: "user", actorId: "board", at: "2026-12-30T00:00:00.000Z" } };
+    expect(agentConfigurationRevision({ ...ceo, permissions: denied })).not.toBe(agentConfigurationRevision(ceo));
   });
 
   it("uses a signing key rotated in place without restarting the process", () => {
